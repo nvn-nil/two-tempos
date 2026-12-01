@@ -82,9 +82,9 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
     return fs.createReadStream(INDEX).pipe(res);
   }
-  if (url.pathname === '/content.js') {
+  if (url.pathname === '/content.js' || url.pathname === '/compat.js') {
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' });
-    return fs.createReadStream(path.join(__dirname, 'content.js')).on('error', () => res.end()).pipe(res);
+    return fs.createReadStream(path.join(__dirname, url.pathname.slice(1))).on('error', () => res.end()).pipe(res);
   }
   res.writeHead(404); res.end('not found');
 });

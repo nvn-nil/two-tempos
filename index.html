@@ -174,6 +174,13 @@ input[type=range].untouched{opacity:.45;filter:grayscale(.6)}
 .spacer{height:10px}
 .pop{animation:pop .45s cubic-bezier(.2,.9,.3,1.3)}
 @keyframes pop{0%{transform:scale(.96);opacity:0}100%{transform:none;opacity:1}}
+.cpl{display:grid;gap:6px;margin:4px 0 12px}
+.cpo{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 14px;border-radius:14px;border:1px solid var(--line);background:#fff;font-size:15px;color:var(--muted)}
+.cpo.hit{color:var(--ink);font-weight:600}
+.dotm{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#fff;font-size:12px;margin-left:4px}
+.dotm.A{background:var(--A)} .dotm.B{background:var(--B)}
+.cprow{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+details.panel summary{cursor:pointer;font-weight:600}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -186,6 +193,7 @@ input[type=range].untouched{opacity:.45;filter:grayscale(.6)}
 <div id="sheet"></div>
 
 <script src="content.js"></script>
+<script src="compat.js"></script>
 <script>
 /* ---------------------------------------------------------------------------
    Content
@@ -1129,6 +1137,124 @@ const GAMES = {
 };
 for (const [k, d] of Object.entries(GAMES)) MODES[k] = [d.title, d.sub];
 
+/* ---- Compatibility (preview: shown only to a phone whose name is Naveen; questions in compat.js) ----
+   Spectrum answers score by closeness, pick-one answers by matching; ns questions are not scored.
+   This only hides it from view: the questions themselves are public in compat.js. */
+const CP = window.TT_COMPAT || {cats: {}, qs: []};
+const CP_BY = Object.fromEntries(CP.qs.map(q => [q.id, q]));
+const cpAllowed = n => /^naveen\b/i.test(String(n || '').trim());
+const cpList = deck => (deck && deck !== 'all' ? CP.qs.filter(q => q.cat === deck) : CP.qs);
+const cpSim = (q, a, b) => q.ns ? null : q.pick ? (a === b ? 1 : 0) : 1 - Math.abs(a - b) / (q.o.length - 1);
+const cpScored = list => list.filter(x => x.s != null);
+const cpPct = list => { const s = cpScored(list); return s.length ? Math.round(100 * s.reduce((t, x) => t + x.s, 0) / s.length) : null; };
+const cpSolo = () => { const st = store.get('tt-compat') || {}; return {a: st.a || {}, flag: st.flag || {}}; };
+const cpHas = (st, id) => !!(st.a[id] && st.a[id].v != null);
+function cpDraw(g) { const list = cpList(g.deck); return list[drawFrom('compat' + g.deck, list, 1)[0]].id; }
+function cpAnswers(q, marks) {
+  return `<div class="cpl">${q.o.map((t, i) => { const at = marks.filter(m => m.i === i);
+    return `<div class="cpo ${at.length ? 'hit' : ''}"><span>${esc(t)}</span><span>${at.map(m => `<b class="dotm ${m.r}">${esc(m.label)}</b>`).join('')}</span></div>`; }).join('')}</div>`;
+}
+GAMES.compat = {
+  title: 'Compatibility', sub: 'Where you each stand on the big things',
+  options: [['all', 'All topics', CP.qs.length + ' questions'],
+    ...Object.entries(CP.cats).map(([k, t]) => [k, t, CP.qs.filter(q => q.cat === k).length + ' questions'])],
+  init(prev) {
+    const g = base('compat', prev); g.deck = deckOf('compat', prev);
+    g.sims = prev ? prev.sims : []; g.id = cpDraw(g); g.ans = {};
+    return g;
+  },
+  act(g, role, a) {
+    if (a.k === 'skip' && !g.result) { g.id = cpDraw(g); g.ans = {}; return; }
+    if (a.k !== 'pick' || g.result || g.ans[role]) return;
+    const q = CP_BY[g.id], v = a.v || {};
+    if (!q || !Number.isInteger(v.i) || v.i < 0 || v.i >= q.o.length) return;
+    g.ans[role] = {i: v.i, note: String(v.note || '').trim().slice(0, 300)};
+    if (g.ans.A && g.ans.B) {
+      const s = cpSim(q, g.ans.A.i, g.ans.B.i);
+      g.sims.push({id: q.id, c: q.cat, s}); g.result = {s};
+      const line = r => `${nmT(r)}: ${q.o[g.ans[r].i]}${g.ans[r].note ? `  (${g.ans[r].note})` : ''}`;
+      logGame(g, `${q.q}\n${line('A')}\n${line('B')}\n${s == null ? 'Not scored' : Math.round(s * 100) + '% in sync'}`);
+    }
+  },
+  redact(g) { if (!g.result && g.ans.A) g.ans.A = {hidden: true}; },
+  summary(g) {
+    const p = cpPct(g.sims), n = cpScored(g.sims).length;
+    const cats = Object.entries(CP.cats).map(([k, t]) => [t, cpPct(g.sims.filter(x => x.c === k))]).filter(r => r[1] != null);
+    return p == null ? 'nothing scored yet' : `${p}% in sync over ${n} scored question${n === 1 ? '' : 's'}` + (cats.length > 1 ? ` (${cats.map(([t, v]) => `${t} ${v}%`).join(', ')})` : '');
+  },
+  view(g) {
+    const q = CP_BY[g.id], m = me(), o = other(m), key = `compat:${g.round}:${g.id}`;
+    if (!ui.cp || ui.cp.key !== key) { const mine = cpSolo().a[g.id]; ui.cp = {key, i: mine && mine.v != null ? mine.v : null, note: (mine && mine.note) || ''}; }
+    const p = cpPct(g.sims), n = cpScored(g.sims).length;
+    let body;
+    if (g.result) {
+      const s = g.result.s, init = r => ((S.names[r] || '?')[0] || '?').toUpperCase();
+      const talk = s == null ? 'This one is about knowing each other, not agreeing. Tell the story behind your answer.'
+        : s === 1 ? 'Same page. What does that look like day to day?'
+        : s >= .5 ? 'Close. Where exactly is the gap, and does it matter?'
+        : 'Far apart. What sits behind your answers, and what would a middle look like?';
+      const byCat = Object.entries(CP.cats).map(([k, t]) => { const l = g.sims.filter(x => x.c === k); return [t, cpPct(l), cpScored(l).length]; }).filter(r => r[1] != null);
+      body = cpAnswers(q, [m, o].map(r => ({i: g.ans[r].i, r, label: init(r)})))
+        + `<div class="notes">${[m, o].filter(r => g.ans[r].note).map(r => `<div class="note ${r}">${esc(g.ans[r].note)}<small>${nm(r)}</small></div>`).join('')}</div>`
+        + `<div class="talk"><div class="kicker">${s == null ? 'Not scored' : s === 1 ? 'Same answer' : Math.round(s * 100) + '% in sync'}</div><p>${esc(talk)}</p></div>`
+        + (byCat.length ? `<details class="panel"><summary>Score so far, by topic</summary>${byCat.map(([t, v, c]) =>
+            `<div class="cprow"><span>${esc(t)}</span><span>${v}% · ${c} question${c === 1 ? '' : 's'}</span></div>`).join('')}</details>` : '');
+    } else if (g.ans[m]) {
+      body = `<div class="locked"><div class="kicker">Locked in</div><div class="big">Waiting for ${partner()}</div></div>`;
+    } else {
+      body = `<div class="opts">${q.o.map((t, i) => `<button class="opt ${ui.cp.i === i ? 'on' : ''}" data-do="cp" data-i="${i}">${esc(t)}</button>`).join('')}</div>
+        <textarea id="cp-note-${q.id}" maxlength="300" placeholder="Clarify, if you like (optional)" style="min-height:70px;margin-top:10px">${esc(ui.cp.note)}</textarea>
+        ${g.ans[o] ? `<div class="status done">● ${partner()} has locked in</div>` : `<div class="status"><span class="breathe"></span>${partner()} is choosing…</div>`}
+        <button class="btn me" data-do="cp-lock" ${ui.cp.i == null ? 'disabled' : ''}>Lock in</button>
+        <div class="center"><button class="linkish" data-do="g" data-k="skip">Skip this question</button></div>`;
+    }
+    return `<div>${gameTop('Compatibility', p == null ? 'no score yet' : `${p}% in sync over ${n}`)}
+      <div class="card"><div class="kicker">${esc(CP.cats[q.cat] || '')} · ${q.pick ? 'pick one' : 'a spectrum'}${q.ns ? ' · not scored' : ''}</div><p class="q">${esc(q.q)}</p></div>
+      ${body}${gameFoot('Next question')}</div>`;
+  },
+};
+MODES.compat = [GAMES.compat.title, GAMES.compat.sub];
+
+/* Going through the questions alone first, on this phone only (localStorage tt-compat). */
+function viewSolo() {
+  const st = cpSolo(), s = ui.solo;
+  if (s.view === 'list') {
+    const done = CP.qs.filter(q => cpHas(st, q.id)).length;
+    return `<div><div class="progress"><span>Compatibility · just you</span><span>${done} of ${CP.qs.length} answered</span></div>
+      <div class="bar"><div style="width:${100 * done / (CP.qs.length || 1)}%"></div></div>
+      <p class="lede" style="font-size:15px">Answer each one for yourself. Add a note where no option quite fits, and flag any question to reword or drop. Saved on this phone only.</p>
+      <div class="notes" style="margin-top:14px">${Object.entries(CP.cats).map(([k, t]) => {
+        const qs = CP.qs.filter(q => q.cat === k), a = qs.filter(q => cpHas(st, q.id)).length, f = qs.filter(q => st.flag[q.id]).length;
+        return `<button class="mode" data-do="solo-cat" data-c="${k}"><b>${esc(t)}</b><span>${a} of ${qs.length} answered${f ? ` · ${f} flagged` : ''}</span></button>`;
+      }).join('')}</div>
+      <button class="btn me" data-do="copy-solo" style="margin-top:14px">Copy my answers, notes and flags</button>
+      <div class="center" style="margin-top:6px"><button class="linkish" data-do="solo-home">Back</button></div></div>`;
+  }
+  const qs = CP.qs.filter(q => q.cat === s.cat), q = qs[s.i], a = st.a[q.id] || {};
+  return `<div><div class="progress"><span>${esc(CP.cats[s.cat])}</span><span>${s.i + 1} of ${qs.length}</span></div>
+    <div class="bar"><div style="width:${100 * (s.i + 1) / qs.length}%"></div></div>
+    <div class="card"><div class="kicker">${q.pick ? 'Pick one' : 'A spectrum'}${q.ns ? ' · not scored' : ''}</div><p class="q">${esc(q.q)}</p></div>
+    <div class="opts">${q.o.map((t, i) => `<button class="opt ${a.v === i ? 'on' : ''}" data-do="solo-pick" data-i="${i}">${esc(t)}</button>`).join('')}</div>
+    <textarea id="solo-note" data-solo="${q.id}" maxlength="300" placeholder="Clarify, if you like (optional)" style="min-height:70px;margin-top:10px">${esc(a.note || '')}</textarea>
+    <div class="chips" style="margin:10px 0 14px"><button class="chip ${st.flag[q.id] ? 'on' : ''}" data-do="solo-flag">${st.flag[q.id] ? '⚑ Flagged to rework' : '⚑ Flag: reword or drop'}</button>
+      ${a.v != null ? '<button class="chip" data-do="solo-clear">Clear my answer</button>' : ''}</div>
+    <div class="row"><button class="btn" style="flex:1" data-do="solo-nav" data-d="-1">Back</button><button class="btn me" style="flex:1" data-do="solo-nav" data-d="1">Next</button></div>
+    <div class="center" style="margin-top:6px"><button class="linkish" data-do="solo-list">All topics</button></div></div>`;
+}
+function soloSave(f) { const st = cpSolo(); f(st); store.set('tt-compat', st); }
+function soloText() {
+  const st = cpSolo(), out = ['TWO TEMPOS: COMPATIBILITY, MY ANSWERS', ''];
+  for (const [k, t] of Object.entries(CP.cats)) {
+    out.push(t.toUpperCase());
+    for (const q of CP.qs.filter(x => x.cat === k)) {
+      const a = st.a[q.id] || {};
+      out.push(`${st.flag[q.id] ? '[FLAGGED] ' : ''}${q.q}`, `   ${a.v != null ? q.o[a.v] : '(not answered)'}${a.note ? `   Note: ${a.note}` : ''}`);
+    }
+    out.push('');
+  }
+  return out.join('\n');
+}
+
 function storyText(g) {
   return [STARTERS()[g.s], ...g.lines.map(l => l.by === 'twist' ? `[Plot twist: ${l.t}]` : l.t)].join('\n');
 }
@@ -1488,7 +1614,7 @@ function shareLink() {
 const me = () => session.role;
 const nm = r => esc((S && S.names[r]) || (r === me() ? session.name : 'your partner'));
 const partner = () => nm(other(me()));
-const screenKey = () => !session ? 'home' : !S ? 'wait'
+const screenKey = () => !session ? (ui.solo ? `solo:${ui.solo.view}:${ui.solo.cat || ''}:${ui.solo.i || 0}` : 'home') : !S ? 'wait'
   : S.phase === 'game' && S.game ? `game:${S.game.kind}:${S.game.round}` : `${S.phase}:${S.idx}`;
 
 function renderTop() {
@@ -1622,7 +1748,7 @@ function render() {
 }
 
 function view() {
-  if (!session) return viewHome();
+  if (!session) return ui.solo ? viewSolo() : viewHome();
   if (!S) return viewConnecting();
   switch (S.phase) {
     case 'lobby': return viewLobby();
@@ -1657,6 +1783,7 @@ function viewHome() {
     `}
   </div>
   <p class="fine">Each card: answer for yourself, guess for your partner. Nothing is shown until you have both locked in.</p>
+  <div id="cp-entry" ${cpAllowed(store.get('tt-name')) ? '' : 'hidden'}><button class="btn" data-do="solo">Compatibility questions · just you</button></div>
   </div>`;
 }
 
@@ -1689,7 +1816,7 @@ function viewLobby() {
       <p style="margin:6px 0 0;color:var(--muted)">${nm('A')} is choosing what to play. It starts on both phones at the same time.</p></div>`}
     <div class="panel">
       <div class="kicker">What to play</div>
-      <div class="modes">${Object.entries(MODES).map(([k, [t, s]]) =>
+      <div class="modes">${Object.entries(MODES).filter(([k]) => k !== 'compat' || cpAllowed(session.name)).map(([k, [t, s]]) =>
         `<button class="mode ${S.mode === k ? 'on' : ''} ${host ? '' : 'ro'}" ${host ? `data-do="mode" data-m="${k}"` : ''}><b>${t}</b><span>${s}</span></button>`).join('')}</div>
     </div>
     ${S.mode === 'cards' ? `<div class="panel">
@@ -1705,7 +1832,7 @@ function viewLobby() {
     ${S.mode === 'blank' ? `<div class="panel"><div class="kicker">Which deck</div><div class="seg">${
       [['light', 'Silly', 'Daft and fun'], ['deep', 'Deeper', 'Honest, still playful']].map(([k, t, s]) =>
         `<button class="chip ${(st.blank || 'light') === k ? 'on' : ''} ${host ? '' : 'ro'}" ${host ? `data-do="bdeck" data-k="${k}"` : ''}>${t}<small>${s}</small></button>`).join('')}</div></div>` : ''}
-    ${GAMES[S.mode] && GAMES[S.mode].options ? `<div class="panel"><div class="kicker">Which deck</div><div class="seg">${
+    ${GAMES[S.mode] && GAMES[S.mode].options && (S.mode !== 'compat' || cpAllowed(session.name)) ? `<div class="panel"><div class="kicker">Which deck</div><div class="seg">${
       GAMES[S.mode].options.map(([k, t, s]) => `<button class="chip ${(st['opt_' + S.mode] || GAMES[S.mode].options[0][0]) === k ? 'on' : ''} ${host ? '' : 'ro'}" ${host ? `data-do="gopt" data-v="${k}"` : ''}>${t}<small>${s}</small></button>`).join('')}</div></div>` : ''}
     ${host ? `<button class="btn primary" data-do="start" ${partnerHere && (S.mode !== 'cards' || st.cats.length) ? '' : 'disabled'}>${partnerHere ? (S.mode === 'cards' ? 'Deal the first card' : 'Start ' + MODES[S.mode][0]) : 'Waiting for your partner…'}</button>` : ''}
     <p class="fine">Tip: either of you can skip a card that does not feel right. No reason needed.</p>
@@ -2026,6 +2153,40 @@ document.addEventListener('click', e => {
       navigator.clipboard.writeText(storyText(S.game)).then(() => toast('Story copied'), () => toast('Copy failed'));
       return;
     case 'mode': return act({k: 'mode', mode: b.dataset.m});
+    case 'cp': ui.cp.i = Number(b.dataset.i); return render();
+    case 'cp-lock': {
+      if (session.role === 'B' && !peerOnline) { toast('Not connected yet, hang on a second…'); return; }
+      const g = S.game; if (!g || ui.cp.i == null) return;
+      return act({k: 'g', a: {k: 'pick', v: {i: ui.cp.i, note: ($('#cp-note-' + g.id)?.value || '').trim()}}});
+    }
+    case 'solo': {
+      const n = ($('#name')?.value || '').trim(); if (n) store.set('tt-name', n);
+      ui.solo = {view: 'list'}; return render();
+    }
+    case 'solo-home': ui.solo = null; return render();
+    case 'solo-list': ui.solo = {view: 'list'}; return render();
+    case 'solo-cat': {
+      const st = cpSolo(), qs = CP.qs.filter(q => q.cat === b.dataset.c), i = qs.findIndex(q => !cpHas(st, q.id));
+      ui.solo = {view: 'q', cat: b.dataset.c, i: Math.max(0, i)}; return render();
+    }
+    case 'solo-pick': case 'solo-clear': case 'solo-flag': {
+      const q = CP.qs.filter(x => x.cat === ui.solo.cat)[ui.solo.i];
+      soloSave(st => {
+        if (d === 'solo-flag') { if (st.flag[q.id]) delete st.flag[q.id]; else st.flag[q.id] = true; return; }
+        st.a[q.id] = Object.assign({}, st.a[q.id], {v: d === 'solo-pick' ? Number(b.dataset.i) : null});
+      });
+      return render();
+    }
+    case 'solo-nav': {
+      const cats = Object.keys(CP.cats), s = ui.solo;
+      let ci = cats.indexOf(s.cat), i = s.i + Number(b.dataset.d);
+      if (i < 0) { if (ci === 0) { ui.solo = {view: 'list'}; return render(); } ci--; i = CP.qs.filter(q => q.cat === cats[ci]).length - 1; }
+      else if (i >= CP.qs.filter(q => q.cat === s.cat).length) { if (ci === cats.length - 1) { ui.solo = {view: 'list'}; return render(); } ci++; i = 0; }
+      ui.solo = {view: 'q', cat: cats[ci], i}; return render();
+    }
+    case 'copy-solo':
+      navigator.clipboard.writeText(soloText()).then(() => toast('Copied'), () => toast('Copy failed'));
+      return;
     case 'bdeck': return act({k: 'blank_deck', deck: b.dataset.k});
     case 'ttt': return act({k: 'ttt_move', i: Number(b.dataset.i)});
     case 'rps': return act({k: 'rps_pick', p: Number(b.dataset.p)});
@@ -2061,6 +2222,9 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'name') { const el = $('#cp-entry'); if (el) el.hidden = !cpAllowed(e.target.value); }
+  const sid = e.target.dataset && e.target.dataset.solo;
+  if (sid) { const note = e.target.value.slice(0, 300); soloSave(st => { st.a[sid] = Object.assign({}, st.a[sid], {note}); }); return; }
   const f = e.target.dataset && e.target.dataset.draft;
   if (!f) return;
   draft[f] = e.target.type === 'range' ? Number(e.target.value) : e.target.value;

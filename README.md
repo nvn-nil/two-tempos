@@ -22,6 +22,11 @@ last-minute plans, how to invite each other to things, how to handle disagreemen
   - *Speed round*: twelve quick this-or-thats, five seconds each, then see how many you matched.
   - *Story ping-pong*: write a story a line each from a random opener; a plot twist lands every four lines.
   - *Draw and guess*: one draws, the strokes appear live on the other phone, the other guesses.
+- **Compatibility (preview, hidden):** 140 questions on the big things (trust, time, conflict, life direction, money,
+  family, habits, intimacy, communication, respect), in `compat.js`. Each has spectrum or pick-one answers plus an optional
+  note. Spectrum answers score by how close you are, pick-one answers by matching; "about you" questions are not scored.
+  It only shows to a player named Naveen: a solo review on the home screen (answers, notes and rework flags stay on that phone)
+  and a two-phone mode in the lobby that pre-fills your solo answers. This only hides it: `compat.js` is public.
 - **Variety:** pools are dealt without repeats until used up. Content lives in `content.js` (edit or add freely).
 - **Leave** (top right) offers a download of everything you played, then ends the room on both phones.
 - **Synced:** both phones move together. The next card comes only when you are *both* ready, so nobody gets rushed.
